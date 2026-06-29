@@ -1,0 +1,129 @@
+import discord
+from discord.ext import commands
+from discord.ui import Button, View
+import asyncio
+
+# Настройки ТОКЕН - MTUyMTEwNDgwNzk5MjIyOTk1OA.G503UB.ioO15VSGPDmswSI58IcIkl0NqzHBi5CGhCFRm4
+TOKEN = 'MTUyMTEwNDgwNzk5MjIyOTk1OA.G503UB.ioO15VSGPDmswSI58IcIkl0NqzHBi5CGhCFRm4'
+CHANNEL_ID = 1521108238718734476  # ID канала, где будет интерфейс
+ROLE_ID = 1521101611416682597     # ID роли, которую выдавать
+MESSAGE_ID = None                # Бот запомнит ID сообщения автоматически
+
+intents = discord.Intents.default()
+intents.members = True
+intents.message_content = True
+
+bot = commands.Bot(command_prefix='!', intents=intents)
+
+class RoleButton(Button):
+    def __init__(self, role_id):
+        super().__init__(
+            label='Получить роль Event',
+            style=discord.ButtonStyle.primary,
+            emoji='🎮',
+            custom_id='role_button'
+        )
+        self.role_id = role_id
+    
+    async def callback(self, interaction: discord.Interaction):
+        # Находим роль
+        role = interaction.guild.get_role(self.role_id)
+        
+        if role is None:
+            await interaction.response.send_message(
+                '❌ Роль не найдена! Обратитесь к администратору.',
+                ephemeral=True
+            )
+            return
+        
+        # Проверяем, есть ли уже роль у пользователя
+        if role in interaction.user.roles:
+            # Убираем роль (toggle)
+            await interaction.user.remove_roles(role)
+            await interaction.response.send_message(
+                f'✅ Роль {role.mention} снята!',
+                ephemeral=True
+            )
+        else:
+            # Выдаём роль
+            await interaction.user.add_roles(role)
+            await interaction.response.send_message(
+                f'✅ Выдана роль {role.mention}!',
+                ephemeral=True
+            )
+
+class RoleView(View):
+    def __init__(self, role_id):
+        super().__init__(timeout=None)  # None = кнопка работает всегда
+        self.add_item(RoleButton(role_id))
+
+@bot.event
+async def on_ready():
+    print(f'✅ Бот {bot.user} запущен!')
+    
+    # Создаем или обновляем сообщение с интерфейсом
+    await setup_interface()
+
+async def setup_interface():
+    """Создает или обновляет сообщение с кнопкой в указанном канале"""
+    global MESSAGE_ID
+    
+    channel = bot.get_channel(CHANNEL_ID)
+    if channel is None:
+        print(f'❌ Канал с ID {CHANNEL_ID} не найден!')
+        return
+    
+    embed = discord.Embed(
+        title='🎮 Получить роль Event',
+        description=(
+            'Нажмите на кнопку ниже, чтобы получить роль **Event**.\n'
+            'Повторное нажатие уберёт роль.'
+        ),
+        color=discord.Color.blue()
+    )
+    embed.set_footer(text='Бот для выдачи ролей')
+    
+    view = RoleView(ROLE_ID)
+    
+    # Проверяем, есть ли уже сообщение от бота
+    if MESSAGE_ID:
+        try:
+            # Пытаемся обновить существующее сообщение
+            message = await channel.fetch_message(MESSAGE_ID)
+            await message.edit(embed=embed, view=view)
+            print('✅ Интерфейс обновлён!')
+            return
+        except:
+            # Если сообщение удалено, создаём новое
+            pass
+    
+    # Создаём новое сообщение
+    message = await channel.send(embed=embed, view=view)
+    MESSAGE_ID = message.id
+    print(f'✅ Интерфейс создан! ID сообщения: {MESSAGE_ID}')
+
+# Команда для ручного обновления интерфейса (для админов)
+@bot.command()
+@commands.has_permissions(administrator=True)
+async def refresh_interface(ctx):
+    """Обновляет интерфейс с кнопкой"""
+    await setup_interface()
+    await ctx.send('🔄 Интерфейс обновлён!', delete_after=5)
+
+# Команда для удаления сообщения с интерфейсом
+@bot.command()
+@commands.has_permissions(administrator=True)
+async def remove_interface(ctx):
+    """Удаляет сообщение с интерфейсом"""
+    global MESSAGE_ID
+    if MESSAGE_ID:
+        try:
+            channel = bot.get_channel(CHANNEL_ID)
+            message = await channel.fetch_message(MESSAGE_ID)
+            await message.delete()
+            MESSAGE_ID = None
+            await ctx.send('🗑️ Интерфейс удалён!', delete_after=5)
+        except:
+            await ctx.send('❌ Не удалось найти сообщение!', delete_after=5)
+
+bot.run(TOKEN)
